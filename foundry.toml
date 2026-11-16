@@ -1,0 +1,16 @@
+[profile.default]
+src = "test"
+test = "test"
+libs = ["lib"]
+out = "forge-out"
+cache_path = "forge-cache"
+solc_version = "0.8.20"
+evm_version = "shanghai"
+remappings = [
+  "forge-std/=lib/forge-std/src/",
+  "@openzeppelin/contracts/=lib/openzeppelin-contracts/contracts/",
+]
+fs_permissions = [{ access = "read", path = "./out" }]
+
+[profile.default.fuzz]
+runs = 512
