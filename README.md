@@ -13,8 +13,7 @@ its owner has signed it as EIP-712 typed data. This repository has three things:
 | `ArbitraryExecutor.sol` | Solidity reference (solc 0.8.20, OpenZeppelin 5.4 `EIP712` + `ECDSA`) |
 | `ArbitraryExecutor/Contract.lean` | The Verity contract |
 | `ArbitraryExecutor/Spec.lean` | The specification: the EIP-712 digest over byte strings, checked against `cast` |
-| `ArbitraryExecutor/Bytes.lean` | Byte-level lemmas about memory, `copyBytes`, `mstore` and `keccak256` |
-| `ArbitraryExecutor/Proofs.lean` | Properties P1–P4 |
+| `ArbitraryExecutor/Proofs.lean` | Properties P1–P4, built on the fork's `Contracts.ProofKit` (stepping and memory/hash lemmas) |
 | `test/ArbitraryExecutor.t.sol` | 26 tests, instantiated once per build |
 | `scripts/build-evm.sh` | Verity → Yul → bytecode (`out/ArbitraryExecutor.bin`) |
 | `scripts/mutate.py` | Mutation check of the test suite |
@@ -87,9 +86,10 @@ chain id, `this`, the forwarded value). The suite kills all 11.
 
 ## Trust base
 
-- **Lean and the Verity fork.** The fork is pinned in `lakefile.lean` to commit `56702299f`, which
-  is `ours` plus `feat/copybytes-struct-member`. That commit lets `copyBytes` take a `bytes`
-  member of a struct parameter.
+- **Lean and the Verity fork.** The fork is pinned in `lakefile.lean` to commit `14de06991`: `ours`
+  plus `feat/copybytes-struct-member` (lets `copyBytes` take a `bytes` member of a struct
+  parameter) plus `feat/proof-toolkit-memory` (`Contracts.ProofKit`, the stepping and
+  memory/hash lemmas the proofs use).
 - **The Verity compiler**, from source to Yul. The differential tests cover it; this repository
   does not prove it.
 - **solc `--strict-assembly`**, from Yul to bytecode.

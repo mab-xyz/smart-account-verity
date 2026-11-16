@@ -27,63 +27,8 @@ for every adversary.
 
 namespace ArbitraryExecutor.Proofs
 
-open Verity Contracts AEBytes ArbitraryExecutor
+open Verity Contracts Contracts.ProofKit ArbitraryExecutor
 
-
-theorem bind_step {α β : Type} {x : Contract α} {f : α → Contract β} {s s1 : ContractState} {a : α}
-    (hx : x s = .success a s1) : (x >>= f) s = f a s1 := by
-  show Verity.bind x f s = _
-  simp [Verity.bind, hx]
-
-theorem require_step {β : Type} {c : Bool} {msg : String} {f : Unit → Contract β}
-    {s s' : ContractState} {b : β}
-    (h : (Verity.require c msg >>= f) s = .success b s') : c = true ∧ f () s = .success b s' := by
-  change Verity.bind (Verity.require c msg) f s = _ at h
-  unfold Verity.bind Verity.require at h
-  cases c <;> simp_all
-
-theorem getStorage_run' (sl : StorageSlot Uint256) (s : ContractState) :
-    Verity.getStorage sl s = .success (s.storage sl.slot) s := rfl
-theorem getStorageAddr_run' (sl : StorageSlot Address) (s : ContractState) :
-    Verity.getStorageAddr sl s = .success (s.storageAddr sl.slot) s := rfl
-theorem mloadLive_run (o : Uint256) (s : ContractState) :
-    Contracts.mloadLive o s = .success (s.memory o.val) s := rfl
-theorem keccak256Live_run (o z : Uint256) (s : ContractState) :
-    Contracts.keccak256Live o z s = .success (Verity.Core.Uint256.ofNat
-      (Compiler.Keccak.MemorySlice.keccak (fun a => (s.memory a).val) o.val z.val)) s := rfl
-theorem chainid_run' (s : ContractState) : Verity.chainid s = .success s.chainId s := rfl
-theorem contractAddress_run' (s : ContractState) :
-    Verity.contractAddress s = .success s.thisAddress s := rfl
-
-theorem bind_success {α β : Type} {x : Contract α} {f : α → Contract β} {s s' : ContractState}
-    {b : β} (h : (x >>= f) s = .success b s') :
-    ∃ a s1, x s = .success a s1 ∧ f a s1 = .success b s' := by
-  change Verity.bind x f s = _ at h
-  unfold Verity.bind at h
-  cases hx : x s with
-  | success a s1 => rw [hx] at h; exact ⟨a, s1, rfl, h⟩
-  | «revert» _ _ => rw [hx] at h; simp at h
-
-
-theorem memslice_keccak_eq (mem : Nat → Nat) (o z : Nat) (l : List UInt8)
-    (h : (Compiler.Keccak.MemorySlice.bytesBE mem o z).data.toList = l) :
-    Compiler.Keccak.MemorySlice.keccak mem o z = Spec.keccak l := by
-  unfold Compiler.Keccak.MemorySlice.keccak Spec.keccak
-  congr 3
-  cases hb : Compiler.Keccak.MemorySlice.bytesBE mem o z with
-  | mk d => rw [hb] at h; simp at h; subst h; simp
-
-theorem mstore_ok {o v : Uint256} {s s1 : ContractState} {u : Unit}
-    (h : Contracts.mstore o v s = .success u s1) :
-    s1 = { s with memory := fun k => if k = o.val then v else s.memory k } := by
-  rw [mstore_run] at h; injection h with _ h; exact h.symm
-
-theorem add_val (b : Uint256) (c : Nat) (hc : c < 2 ^ 256) :
-    (EVM.Uint256.add b (Verity.Core.Uint256.ofNat c)).val = (b.val + c) % 2 ^ 256 := by
-  show (Verity.Core.Uint256.ofNat (b.val + (Verity.Core.Uint256.ofNat c).val)).val = _
-  rw [Verity.Core.Uint256.val_ofNat, Verity.Core.Uint256.val_ofNat,
-    Nat.mod_eq_of_lt (show c < Verity.Core.Uint256.modulus from hc)]
-  rfl
 
 /-- Five `mstore`s at `b, b+32, …, b+128`, then `keccak256(b, 160)`, hash `abi.encode` of the words. -/
 theorem hash5 {b w0 w1 w2 w3 w4 : Uint256} {s0 s1 s2 s3 s4 s5 : ContractState} {u0 u1 u2 u3 u4 : Unit}
@@ -93,8 +38,8 @@ theorem hash5 {b w0 w1 w2 w3 w4 : Uint256} {s0 s1 s2 s3 s4 s5 : ContractState} {
     (h3 : Contracts.mstore (EVM.Uint256.add b 96) w3 s3 = .success u3 s4)
     (h4 : Contracts.mstore (EVM.Uint256.add b 128) w4 s4 = .success u4 s5) :
     Compiler.Keccak.MemorySlice.keccak (fun a => (s5.memory a).val) b.val 160 =
-      Spec.keccak (Spec.encode [w0.val, w1.val, w2.val, w3.val, w4.val]) := by
-  apply memslice_keccak_eq
+      keccakBytes (Spec.encode [w0.val, w1.val, w2.val, w3.val, w4.val]) := by
+  apply keccak_eq_keccakBytes
   rw [mstore_ok h4, mstore_ok h3, mstore_ok h2, mstore_ok h1, mstore_ok h0]
   have hb := b.isLt
   simp only [Verity.Core.Uint256.modulus, Verity.Core.UINT256_MODULUS] at hb
@@ -106,54 +51,26 @@ theorem hash5 {b w0 w1 w2 w3 w4 : Uint256} {s0 s1 s2 s3 s4 s5 : ContractState} {
     show (64 : Uint256) = Verity.Core.Uint256.ofNat 64 from rfl,
     show (96 : Uint256) = Verity.Core.Uint256.ofNat 96 from rfl,
     show (128 : Uint256) = Verity.Core.Uint256.ofNat 128 from rfl, e1, e2, e3, e4]
-  rw [bytesBE_five _ _ ![w0.val, w1.val, w2.val, w3.val, w4.val]]
+  rw [bytesBE_of_words _ _ _ [w0.val, w1.val, w2.val, w3.val, w4.val] rfl]
   · simp [Spec.encode]
-  · intro i
-    fin_cases i <;> simp <;> simp only [Compiler.Constants.evmModulus] <;>
+  · intro i hi
+    simp at hi
+    interval_cases i <;> simp <;> simp only [Compiler.Constants.evmModulus] <;>
       (try split_ifs) <;> (try intro) <;> first | rfl | omega
 
-theorem shl240_val (x : Uint256) : (EVM.Uint256.shl 240 x).val = x.val % 2 ^ 16 * 2 ^ 240 := by
-  show (Verity.Core.Uint256.ofNat (x.val <<< (240 : Uint256).val)).val = _
-  rw [Verity.Core.Uint256.val_ofNat, Nat.shiftLeft_eq]
-  show x.val * 2 ^ 240 % 2 ^ 256 = _
-  rw [show (2 : Nat) ^ 256 = 2 ^ 16 * 2 ^ 240 by norm_num, Nat.mul_mod_mul_right]
+theorem shl240_val (x : Uint256) : (EVM.Uint256.shl 240 x).val = x.val % 2 ^ 16 * 2 ^ 240 :=
+  shl_val 240 (by norm_num) x
 
-theorem shr16_val (x : Uint256) : (EVM.Uint256.shr 16 x).val = x.val / 2 ^ 16 := by
-  show (Verity.Core.Uint256.ofNat (x.val >>> (16 : Uint256).val)).val = _
-  rw [Verity.Core.Uint256.val_ofNat, Nat.shiftRight_eq_div_pow]
-  apply Nat.mod_eq_of_lt
-  have := x.isLt
-  show x.val / 2 ^ 16 < 2 ^ 256
-  have : x.val / 2 ^ 16 ≤ x.val := Nat.div_le_self _ _
-  simp only [Verity.Core.Uint256.modulus, Verity.Core.UINT256_MODULUS] at *
-  omega
+theorem shr16_val (x : Uint256) : (EVM.Uint256.shr 16 x).val = x.val / 2 ^ 16 := shr_val 16 x
 
-theorem shr248_val (x : Uint256) : (EVM.Uint256.shr 248 x).val = x.val / 2 ^ 248 := by
-  show (Verity.Core.Uint256.ofNat (x.val >>> (248 : Uint256).val)).val = _
-  rw [Verity.Core.Uint256.val_ofNat, Nat.shiftRight_eq_div_pow]
-  apply Nat.mod_eq_of_lt
-  have := x.isLt
-  show x.val / 2 ^ 248 < 2 ^ 256
-  have : x.val / 2 ^ 248 ≤ x.val := Nat.div_le_self _ _
-  simp only [Verity.Core.Uint256.modulus, Verity.Core.UINT256_MODULUS] at *
-  omega
+theorem shr248_val (x : Uint256) : (EVM.Uint256.shr 248 x).val = x.val / 2 ^ 248 := shr_val 248 x
 
 theorem pack_val (a b : Uint256) :
     (bitOr (EVM.Uint256.shl 240 a) (EVM.Uint256.shr 16 b)).val =
       a.val % 2 ^ 16 * 2 ^ 240 + b.val / 2 ^ 16 := by
-  show (Verity.Core.Uint256.ofNat (Nat.lor (EVM.Uint256.shl 240 a).val (EVM.Uint256.shr 16 b).val)).val = _
-  rw [shl240_val, shr16_val, Verity.Core.Uint256.val_ofNat]
-  have hb : b.val / 2 ^ 16 < 2 ^ 240 := by
-    have := b.isLt
-    simp only [Verity.Core.Uint256.modulus, Verity.Core.UINT256_MODULUS] at this
-    omega
-  have hor : a.val % 2 ^ 16 * 2 ^ 240 ||| b.val / 2 ^ 16 = a.val % 2 ^ 16 * 2 ^ 240 + b.val / 2 ^ 16 := by
-    rw [← Nat.shiftLeft_eq, Nat.shiftLeft_add_eq_or_of_lt hb]
-  rw [show Nat.lor _ _ = _ ||| _ from rfl, hor]
-  apply Nat.mod_eq_of_lt
-  have := Nat.mod_lt a.val (show 2 ^ 16 > 0 by norm_num)
-  show _ < 2 ^ 256
-  omega
+  have hb : (EVM.Uint256.shr 16 b).val < 2 ^ 240 := by
+    rw [shr16_val]; have : b.val < 2 ^ 256 := b.isLt; omega
+  rw [bitOr_val_of_lt _ _ 240 (a.val % 2 ^ 16) (shl240_val a) hb, shl240_val, shr16_val]
 
 /-- The three `mstore`s and the `keccak256(b, 66)` of `doIt`'s last hashing step compute
 `keccak256("\x19\x01" ‖ ds ‖ sh)`. -/
@@ -163,8 +80,8 @@ theorem hash_digest {b ds sh : Uint256} {s0 s1 s2 s3 : ContractState} {u0 u1 u2 
       (bitOr (EVM.Uint256.shl 240 ds) (EVM.Uint256.shr 16 sh)) s1 = .success u1 s2)
     (h2 : Contracts.mstore (EVM.Uint256.add b 64) (EVM.Uint256.shl 240 sh) s2 = .success u2 s3) :
     Compiler.Keccak.MemorySlice.keccak (fun a => (s3.memory a).val) b.val 66 =
-      Spec.keccak ([0x19, 0x01] ++ toBE 32 ds.val ++ toBE 32 sh.val) := by
-  apply memslice_keccak_eq
+      keccakBytes ([0x19, 0x01] ++ toBE 32 ds.val ++ toBE 32 sh.val) := by
+  apply keccak_eq_keccakBytes
   rw [mstore_ok h2, mstore_ok h1, mstore_ok h0]
   have hb := b.isLt
   simp only [Verity.Core.Uint256.modulus, Verity.Core.UINT256_MODULUS] at hb
@@ -172,35 +89,17 @@ theorem hash_digest {b ds sh : Uint256} {s0 s1 s2 s3 : ContractState} {u0 u1 u2 
   have e2 := add_val b 64 (by norm_num)
   simp only [show (32 : Uint256) = Verity.Core.Uint256.ofNat 32 from rfl,
     show (64 : Uint256) = Verity.Core.Uint256.ofNat 64 from rfl, e1, e2]
-  rw [bytesBE_three _ _ _ (by norm_num) (by norm_num)
-    (bitOr (EVM.Uint256.shl 240 6401) (EVM.Uint256.shr 16 ds)).val
-    (bitOr (EVM.Uint256.shl 240 ds) (EVM.Uint256.shr 16 sh)).val (EVM.Uint256.shl 240 sh).val]
-  · rw [pack_val, pack_val, shl240_val,
+  rw [bytesBE_of_words _ _ _ [(bitOr (EVM.Uint256.shl 240 6401) (EVM.Uint256.shr 16 ds)).val,
+    (bitOr (EVM.Uint256.shl 240 ds) (EVM.Uint256.shr 16 sh)).val, (EVM.Uint256.shl 240 sh).val] rfl]
+  · simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil, ← List.append_assoc]
+    rw [pack_val, pack_val, shl240_val,
       show (6401 : Uint256).val % 2 ^ 16 * 2 ^ 240 = 0x1901 * 2 ^ 240 from rfl,
       eip712_pack _ _ ds.isLt sh.isLt]
     rfl
-  all_goals simp only [Compiler.Constants.evmModulus]
-  all_goals (try split_ifs) <;> (try intro) <;> first | omega | rfl
-
-theorem copyBytes_ok {data : ByteArray} {b : Uint256} {s s1 : ContractState} {u : Unit}
-    (h : Contracts.copyBytes data b s = .success u s1) :
-    s1 = { s with memory := copyMem data b.val s.memory } := by
-  rw [copyBytes_run] at h; injection h with _ h; exact h.symm
-
-theorem bytesLength_val (data : ByteArray) (h : data.size < 2 ^ 256) :
-    (Contracts.bytesLength data).val = data.size := by
-  show (Verity.Core.Uint256.ofNat data.size).val = _
-  rw [Verity.Core.Uint256.val_ofNat]; exact Nat.mod_eq_of_lt h
-
-/-- `copyBytes data b` then `keccak256(b, len)` is `keccak256(data)`. -/
-theorem hash_data {data : ByteArray} {b : Uint256} {s0 s1 : ContractState} {u : Unit}
-    (h0 : Contracts.copyBytes data b s0 = .success u s1) (hb : b.val + data.size + 32 < 2 ^ 256) :
-    Compiler.Keccak.MemorySlice.keccak (fun a => (s1.memory a).val) b.val
-        (Contracts.bytesLength data).val = Spec.keccak data.data.toList := by
-  rw [bytesLength_val data (by omega)]
-  apply memslice_keccak_eq
-  rw [copyBytes_ok h0]
-  exact bytesBE_copyMem data b.val s0.memory hb
+  · intro i hi
+    simp at hi
+    interval_cases i <;> simp <;> simp only [Compiler.Constants.evmModulus] <;>
+      (try split_ifs) <;> (try intro) <;> first | omega | rfl
 
 /-- After `copyBytes sig b` with a 65-byte `sig`, the words at `b`, `b + 32` are `r`, `s`, and the
 top byte of the word at `b + 64` is `v`. -/
@@ -304,11 +203,9 @@ theorem copyBytes_frame {d : ByteArray} {o : Uint256} {a b : ContractState} {u :
     (h : Contracts.copyBytes d o a = .success u b) : Frame a b := by
   rw [copyBytes_ok h]; exact ⟨rfl, rfl, rfl⟩
 
-theorem keccak_lt (l : List UInt8) : Spec.keccak l < 2 ^ 256 := Nat.mod_lt _ (by norm_num)
-
 theorem val_ofNat_keccak (l : List UInt8) :
-    (Verity.Core.Uint256.ofNat (Spec.keccak l)).val = Spec.keccak l :=
-  Nat.mod_eq_of_lt (keccak_lt l)
+    (Verity.Core.Uint256.ofNat (keccakBytes l)).val = keccakBytes l :=
+  Nat.mod_eq_of_lt (keccakBytes_lt l)
 
 theorem ofNat_val (x : Uint256) : Verity.Core.Uint256.ofNat x.val = x :=
   Verity.Core.Uint256.ext (Nat.mod_eq_of_lt x.isLt)
@@ -371,18 +268,18 @@ theorem doIt_success (ctx : ExecutableCallContext) (m : ArbitraryExecutor.Execut
   obtain ⟨_, s29, h29, h⟩ := bind_success h
   obtain ⟨_, s30, h30, hcall⟩ := bind_success h
   -- read-only steps: the state is unchanged, the value is known
-  rw [getStorage_run'] at h1; injection h1 with e1 hs1; subst hs1 e1
-  rw [mloadLive_run] at h2; injection h2 with e2 hs2; subst hs2 e2
-  rw [keccak256Live_run] at h4; injection h4 with e4 hs4; subst hs4
-  rw [keccak256Live_run] at h10; injection h10 with e10 hs10; subst hs10
-  change Verity.chainid _ = _ at h11; rw [chainid_run'] at h11; injection h11 with e11 hs11; subst hs11 e11
-  change Verity.contractAddress _ = _ at h12; rw [contractAddress_run'] at h12; injection h12 with e12 hs12; subst hs12 e12
-  rw [keccak256Live_run] at h18; injection h18 with e18 hs18; subst hs18
-  rw [keccak256Live_run] at h22; injection h22 with e22 hs22; subst hs22
-  rw [mloadLive_run] at h24; injection h24 with e24 hs24; subst hs24 e24
-  rw [mloadLive_run] at h25; injection h25 with e25 hs25; subst hs25 e25
-  rw [mloadLive_run] at h26; injection h26 with e26 hs26; subst hs26 e26
-  rw [getStorageAddr_run'] at h28; injection h28 with e28 hs28; subst hs28 e28
+  rw [getStorage_eq] at h1; injection h1 with e1 hs1; subst hs1 e1
+  rw [mloadLive_eq] at h2; injection h2 with e2 hs2; subst hs2 e2
+  rw [keccak256Live_eq] at h4; injection h4 with e4 hs4; subst hs4
+  rw [keccak256Live_eq] at h10; injection h10 with e10 hs10; subst hs10
+  rw [chainid_eq] at h11; injection h11 with e11 hs11; subst hs11 e11
+  rw [contractAddress_eq] at h12; injection h12 with e12 hs12; subst hs12 e12
+  rw [keccak256Live_eq] at h18; injection h18 with e18 hs18; subst hs18
+  rw [keccak256Live_eq] at h22; injection h22 with e22 hs22; subst hs22
+  rw [mloadLive_eq] at h24; injection h24 with e24 hs24; subst hs24 e24
+  rw [mloadLive_eq] at h25; injection h25 with e25 hs25; subst hs25 e25
+  rw [mloadLive_eq] at h26; injection h26 with e26 hs26; subst hs26 e26
+  rw [getStorageAddr_eq] at h28; injection h28 with e28 hs28; subst hs28 e28
   -- frames: memory writes keep storage, chain id and address
   have f9 : Frame s s9 := ((((((copyBytes_frame h3).trans (mstore_frame h5)).trans (mstore_frame h6)).trans
     (mstore_frame h7)).trans (mstore_frame h8)).trans (mstore_frame h9))
@@ -394,8 +291,8 @@ theorem doIt_success (ctx : ExecutableCallContext) (m : ArbitraryExecutor.Execut
   have hmem' : (s.memory (Verity.Core.Uint256.val 64)).val + m.data.size + 128 < 2 ^ 256 := hmem
   rw [show Verity.Core.Uint256.val 160 = 160 from rfl] at e10 e18
   rw [show Verity.Core.Uint256.val 66 = 66 from rfl] at e22
-  have hdh : dh.val = Spec.keccak m.data.data.toList := by
-    rw [← e4, hash_data h3 (by omega), val_ofNat_keccak]
+  have hdh : dh.val = keccakBytes m.data.data.toList := by
+    rw [← e4, keccak_after_copyBytes h3 (by omega), val_ofNat_keccak]
   have hsh : sh.val = Spec.structHash m := by
     rw [← e10, hash5 h5 h6 h7 h8 h9, val_ofNat_keccak, hdh]; rfl
   have hds : ds.val = Spec.domainSeparator s.chainId.val s.thisAddress := by

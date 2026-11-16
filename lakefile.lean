@@ -4,9 +4,9 @@ open Lake DSL
 package «arbitrary-executor» where
   version := v!"0.1.0"
 
--- Verity, mab-xyz fork: branch `ours` + `feat/copybytes-struct-member` (copyBytes on a struct member).
+-- Verity, mab-xyz fork: `ours` + `feat/copybytes-struct-member` + `feat/proof-toolkit-memory` (Contracts.ProofKit).
 require verity from git
-  "https://github.com/mab-xyz/verity.git"@"56702299ff47d95d0b71b7a5d699c050f1a9db17"
+  "https://github.com/mab-xyz/verity.git"@"14de06991310fa43edf1193e81262fd737d3f95d"
 
 @[default_target]
 lean_lib «ArbitraryExecutor» where

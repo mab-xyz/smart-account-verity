@@ -1,5 +1,5 @@
 import ArbitraryExecutor.Contract
-import ArbitraryExecutor.Bytes
+import Contracts.ProofKit
 
 /-!
 # Specification
@@ -17,12 +17,11 @@ A 65-byte signature is `r ‖ s ‖ v`. Storage: the owner is slot 2, the nonce 
 
 namespace ArbitraryExecutor.Spec
 
-open AEBytes
+open Contracts.ProofKit
 open Verity
 
-/-- Keccak-256 of a byte string, as a word. -/
-def keccak (bytes : List UInt8) : Nat :=
-  KeccakEngine.byteArrayToNatBE (KeccakEngine.keccak256 ⟨bytes.toArray⟩) % 2 ^ 256
+/-- Keccak-256 of a byte string, as a word (`Contracts.ProofKit.keccakBytes`). -/
+abbrev keccak (bytes : List UInt8) : Nat := keccakBytes bytes
 
 /-- `abi.encode` of static words. -/
 def encode (words : List Nat) : List UInt8 := words.flatMap (toBE 32)
