@@ -1,7 +1,9 @@
-# arbitrary-executor
+# smart-account-verity
 
-`ArbitraryExecutor.sol` is a contract that executes any call (target, ETH value, calldata) when
-its owner has signed it as EIP-712 typed data. This repository has three things:
+A minimal smart account, formally verified. `ArbitraryExecutor.sol` is a contract that holds
+assets and executes any call (target, ETH value, calldata) once its owner has signed that call
+as EIP-712 typed data. Anyone can relay the signed message: a keeper, a bot, any address. The
+relayer pays the gas, but it cannot change what was signed. This repository has three things:
 
 - an implementation of the same contract in [Verity](https://github.com/mab-xyz/verity), a Lean 4
   language for smart contracts;
