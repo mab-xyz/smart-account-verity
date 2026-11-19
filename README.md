@@ -88,10 +88,11 @@ chain id, `this`, the forwarded value). The suite kills all 11.
 
 ## Trust base
 
-- **Lean and the Verity fork.** The fork is pinned in `lakefile.lean` to commit `14de06991`: `ours`
-  plus `feat/copybytes-struct-member` (lets `copyBytes` take a `bytes` member of a struct
-  parameter) plus `feat/proof-toolkit-memory` (`Contracts.ProofKit`, the stepping and
-  memory/hash lemmas the proofs use).
+- **Lean and the Verity fork.** The fork is pinned in `lakefile.lean` to commit `96f7c02f1`
+  (branch `int/upstream-2026-11-19`): upstream `lfglabs-dev/verity` main plus the fork's
+  features, including `feat/copybytes-struct-member` (lets `copyBytes` take a `bytes` member of a
+  struct parameter). `Contracts.ProofKit`, the stepping and memory/hash lemmas the proofs use, is
+  upstream (lfglabs-dev/verity#2751).
 - **The Verity compiler**, from source to Yul. The differential tests cover it; this repository
   does not prove it.
 - **solc `--strict-assembly`**, from Yul to bytecode.
