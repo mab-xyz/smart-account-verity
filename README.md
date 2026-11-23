@@ -15,7 +15,7 @@ relayer pays the gas, but it cannot change what was signed. This repository has 
 | `ArbitraryExecutor.sol` | Solidity reference (solc 0.8.20, OpenZeppelin 5.4 `EIP712` + `ECDSA`) |
 | `ArbitraryExecutor/Contract.lean` | The Verity contract |
 | `ArbitraryExecutor/Spec.lean` | The specification: the EIP-712 digest over byte strings, checked against `cast` |
-| `ArbitraryExecutor/Proofs.lean` | Properties P1–P4, built on the fork's `Contracts.ProofKit` (stepping and memory/hash lemmas) |
+| `ArbitraryExecutor/Proofs.lean` | Properties P1–P4, built on Verity's `Contracts.ProofKit` (stepping, memory/hash, storage frames, external calls) |
 | `test/ArbitraryExecutor.t.sol` | 26 tests, instantiated once per build |
 | `scripts/build-evm.sh` | Verity → Yul → bytecode (`out/ArbitraryExecutor.bin`) |
 | `scripts/mutate.py` | Mutation check of the test suite |
@@ -88,11 +88,12 @@ chain id, `this`, the forwarded value). The suite kills all 11.
 
 ## Trust base
 
-- **Lean and the Verity fork.** The fork is pinned in `lakefile.lean` to commit `96f7c02f1`
-  (branch `int/upstream-2026-11-19`): upstream `lfglabs-dev/verity` main plus the fork's
+- **Lean and the Verity fork.** The fork is pinned in `lakefile.lean` to commit `6ef744c0c`
+  (branch `int/upstream-2026-11-19-proofkit`): upstream `lfglabs-dev/verity` main plus the fork's
   features, including `feat/copybytes-struct-member` (lets `copyBytes` take a `bytes` member of a
-  struct parameter). `Contracts.ProofKit`, the stepping and memory/hash lemmas the proofs use, is
-  upstream (lfglabs-dev/verity#2751).
+  struct parameter), plus lfglabs-dev/verity#2889. `Contracts.ProofKit`, the stepping,
+  memory/hash, storage-frame and external-call lemmas the proofs use, is upstream
+  (lfglabs-dev/verity#2751, #2889).
 - **The Verity compiler**, from source to Yul. The differential tests cover it; this repository
   does not prove it.
 - **solc `--strict-assembly`**, from Yul to bytecode.

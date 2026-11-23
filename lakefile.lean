@@ -5,9 +5,10 @@ package «arbitrary-executor» where
   version := v!"0.1.0"
 
 -- Verity: upstream main 76d25f370 plus the mab-xyz fork features, incl.
--- `feat/copybytes-struct-member` (branch int/upstream-2026-11-19; Contracts.ProofKit is upstream).
+-- `feat/copybytes-struct-member`, plus the ProofKit frames of lfglabs-dev/verity#2889
+-- (branch int/upstream-2026-11-19-proofkit).
 require verity from git
-  "https://github.com/mab-xyz/verity.git"@"96f7c02f1d63c4e999052fcbc31be6208a5baf2d"
+  "https://github.com/mab-xyz/verity.git"@"6ef744c0c62ccd38e794ffd45ef661bec97bc9d1"
 
 @[default_target]
 lean_lib «ArbitraryExecutor» where
