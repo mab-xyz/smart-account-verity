@@ -24,7 +24,7 @@ open Verity
 abbrev keccak (bytes : List UInt8) : Nat := keccakBytes bytes
 
 /-- `abi.encode` of static words. -/
-def encode (words : List Nat) : List UInt8 := words.flatMap (toBE 32)
+def encode (words : List Nat) : List UInt8 := encodeWords words
 
 def structHash (m : ArbitraryExecutor.ExecuteMessage) : Nat :=
   keccak (encode [ArbitraryExecutor.executeTypeHash.val, (addressToWord m.target).val, m.value.val,
@@ -52,12 +52,7 @@ def nonceSlot : Nat := 3
 `ctx.adversary.result site state`, an oracle every theorem quantifies over. -/
 def ecrecoverSite (hash v r s : Verity.Core.Uint256) :
     Compiler.CompilationModel.DenoteExternalCalls.CallSite :=
-  let mod := Compiler.Modules.Precompiles.ecrecoverModule "__verity_ecm_result"
-  let args := [hash, v, r, s]
-  Contracts.linkedCallSite mod.summaryName args mod.resultVars.length
-    (if mod.summaryMutability == Compiler.ECM.StatefulExternal.Mutability.staticcall then .staticcall
-      else .call)
-    (Contracts.ecmTargetWord mod args) (Contracts.ecmValueWord mod args) [] 0
+  ecmSite (Compiler.Modules.Precompiles.ecrecoverModule "__verity_ecm_result") [hash, v, r, s]
 
 /-- It is a static call (no state change, no ETH) returning one word. -/
 example (h v r s : Verity.Core.Uint256) :

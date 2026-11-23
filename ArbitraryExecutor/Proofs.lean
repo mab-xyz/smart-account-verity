@@ -39,24 +39,17 @@ theorem hash5 {b w0 w1 w2 w3 w4 : Uint256} {s0 s1 s2 s3 s4 s5 : ContractState} {
     (h4 : Contracts.mstore (EVM.Uint256.add b 128) w4 s4 = .success u4 s5) :
     Compiler.Keccak.MemorySlice.keccak (fun a => (s5.memory a).val) b.val 160 =
       keccakBytes (Spec.encode [w0.val, w1.val, w2.val, w3.val, w4.val]) := by
-  apply keccak_eq_keccakBytes
-  rw [mstore_ok h4, mstore_ok h3, mstore_ok h2, mstore_ok h1, mstore_ok h0]
-  have hb := b.isLt
-  simp only [Verity.Core.Uint256.modulus, Verity.Core.UINT256_MODULUS] at hb
-  have e1 := add_val b 32 (by norm_num)
-  have e2 := add_val b 64 (by norm_num)
-  have e3 := add_val b 96 (by norm_num)
-  have e4 := add_val b 128 (by norm_num)
-  simp only [show (32 : Uint256) = Verity.Core.Uint256.ofNat 32 from rfl,
-    show (64 : Uint256) = Verity.Core.Uint256.ofNat 64 from rfl,
-    show (96 : Uint256) = Verity.Core.Uint256.ofNat 96 from rfl,
-    show (128 : Uint256) = Verity.Core.Uint256.ofNat 128 from rfl, e1, e2, e3, e4]
-  rw [bytesBE_of_words _ _ _ [w0.val, w1.val, w2.val, w3.val, w4.val] rfl]
-  · simp [Spec.encode]
-  · intro i hi
-    simp at hi
-    interval_cases i <;> simp <;> simp only [Compiler.Constants.evmModulus] <;>
-      (try split_ifs) <;> (try intro) <;> first | rfl | omega
+  exact keccak_after_mstores b [w0, w1, w2, w3, w4]
+    (fun i => [s0, s1, s2, s3, s4, s5].getD i s0)
+    (fun i => [b, EVM.Uint256.add b 32, EVM.Uint256.add b 64, EVM.Uint256.add b 96,
+      EVM.Uint256.add b 128].getD i 0)
+    (by
+      intro i hi; simp only [List.length_cons, List.length_nil] at hi
+      interval_cases i
+      · exact (Nat.mod_eq_of_lt b.isLt).symm
+      all_goals exact add_val b _ (by norm_num))
+    (by intro i hi; simp only [List.length_cons, List.length_nil] at hi; interval_cases i <;> assumption)
+    (by norm_num)
 
 theorem shl240_val (x : Uint256) : (EVM.Uint256.shl 240 x).val = x.val % 2 ^ 16 * 2 ^ 240 :=
   shl_val 240 (by norm_num) x
@@ -146,76 +139,12 @@ theorem sig_words {sig : ByteArray} {b : Uint256} {s0 s1 : ContractState} {u : U
     rw [show (256 : Nat) ^ 31 = 2 ^ 248 by norm_num, Nat.mod_eq_of_lt hq]
     simp only [UInt8.toNat_ofNat', Nat.mod_eq_of_lt hq]
 
-/-- `t` has `s`'s storage, chain id and address (it may differ in memory, balance, journal). -/
-def Frame (s t : ContractState) : Prop :=
-  t.storageWords = s.storageWords ∧ t.chainId = s.chainId ∧ t.thisAddress = s.thisAddress
-
-theorem Frame.refl (s : ContractState) : Frame s s := ⟨rfl, rfl, rfl⟩
-theorem Frame.trans {a b c : ContractState} (h1 : Frame a b) (h2 : Frame b c) : Frame a c :=
-  ⟨h2.1.trans h1.1, h2.2.1.trans h1.2.1, h2.2.2.trans h1.2.2⟩
-
-theorem ecrecover_ok {adv : Compiler.CompilationModel.DenoteExternalCalls.AdversaryModel}
-    {a b c d w : Uint256} {s s' : ContractState}
-    (h : Contracts.ecmCallWords (Compiler.Modules.Precompiles.ecrecoverModule "__verity_ecm_result") adv
-      [ExternalArg.toWords a, ExternalArg.toWords b, ExternalArg.toWords c, ExternalArg.toWords d].flatten
-      0 s = .success w s') :
-    ∃ mid ws, Frame s mid ∧ adv.result (Spec.ecrecoverSite a b c d) mid = .success ws ∧
-      ws.length = 1 ∧ w = Verity.Core.Uint256.ofNat (ws.headD 0) ∧ Frame s s' := by
-  have hargs : [ExternalArg.toWords a, ExternalArg.toWords b, ExternalArg.toWords c,
-      ExternalArg.toWords d].flatten = [a, b, c, d] := rfl
-  rw [hargs] at h
-  unfold Contracts.ecmCallWords Contracts.ecmCallTypedWords at h
-  have hv : Contracts.ecmValueWord (Compiler.Modules.Precompiles.ecrecoverModule "__verity_ecm_result")
-      [a, b, c, d] = 0 := rfl
-  simp only [hv] at h
-  split at h
-  · simp at h
-  · rename_i paid hpaid
-    have hframe : Frame s paid := by
-      unfold Compiler.CompilationModel.DenoteFunctionCalls.debitEcmSelfBalance at hpaid
-      split_ifs at hpaid <;> (injection hpaid with hpaid; subst hpaid; exact ⟨rfl, rfl, rfl⟩)
-    split at h
-    · rename_i rd post hcall
-      split at h
-      · rename_i hlen
-        injection h with hw hs'
-        unfold Contracts.commonExternalCall at hcall
-        change (Compiler.CompilationModel.DenoteExternalCalls.externalCall adv _).run paid = _ at hcall
-        rw [Compiler.CompilationModel.DenoteExternalCalls.externalCall_run] at hcall
-        injection hcall with hres hpost
-        have hw' : w = Verity.Core.Uint256.ofNat (rd.headD 0) := by
-          rw [← hw]
-          match rd, hlen with
-          | [_], _ => rfl
-        refine ⟨paid, rd, hframe, hres, hlen, hw', ?_⟩
-        subst hs' hpost
-        exact Frame.trans hframe ⟨rfl, rfl, rfl⟩
-      · simp at h
-    · simp at h
-    · simp at h
-    · simp at h
-
-theorem mstore_frame {o v : Uint256} {a b : ContractState} {u : Unit}
-    (h : Contracts.mstore o v a = .success u b) : Frame a b := by
-  rw [mstore_ok h]; exact ⟨rfl, rfl, rfl⟩
-
-theorem copyBytes_frame {d : ByteArray} {o : Uint256} {a b : ContractState} {u : Unit}
-    (h : Contracts.copyBytes d o a = .success u b) : Frame a b := by
-  rw [copyBytes_ok h]; exact ⟨rfl, rfl, rfl⟩
-
-theorem val_ofNat_keccak (l : List UInt8) :
-    (Verity.Core.Uint256.ofNat (keccakBytes l)).val = keccakBytes l :=
-  Nat.mod_eq_of_lt (keccakBytes_lt l)
-
-theorem ofNat_val (x : Uint256) : Verity.Core.Uint256.ofNat x.val = x :=
-  Verity.Core.Uint256.ext (Nat.mod_eq_of_lt x.isLt)
-
 /-- What a successful `doIt` implies, read off one execution. -/
 theorem doIt_success (ctx : ExecutableCallContext) (m : ArbitraryExecutor.ExecuteMessage) (sig : ByteArray)
     (s s' : ContractState) (h : ArbitraryExecutor.doIt ctx m sig s = .success () s')
     (hmem : (s.memory 64).val + m.data.size + 128 < 2 ^ 256) (hsig : sig.size < 2 ^ 256) :
     m.nonce = s.storage Spec.nonceSlot ∧ sig.size = 65 ∧ Spec.sigS sig ≤ ArbitraryExecutor.halfOrder.val ∧
-    (∃ mid ws, Frame s mid ∧
+    (∃ mid ws, KeepsStorage s mid ∧
       ctx.adversary.result (Spec.ecrecoverSite
         (Verity.Core.Uint256.ofNat (Spec.digest s.chainId.val s.thisAddress m))
         (Verity.Core.Uint256.ofNat (Spec.sigV sig)) (Verity.Core.Uint256.ofNat (Spec.sigR sig))
@@ -281,24 +210,24 @@ theorem doIt_success (ctx : ExecutableCallContext) (m : ArbitraryExecutor.Execut
   rw [mloadLive_eq] at h26; injection h26 with e26 hs26; subst hs26 e26
   rw [getStorageAddr_eq] at h28; injection h28 with e28 hs28; subst hs28 e28
   -- frames: memory writes keep storage, chain id and address
-  have f9 : Frame s s9 := ((((((copyBytes_frame h3).trans (mstore_frame h5)).trans (mstore_frame h6)).trans
-    (mstore_frame h7)).trans (mstore_frame h8)).trans (mstore_frame h9))
-  have f17 : Frame s s17 := (((((f9.trans (mstore_frame h13)).trans (mstore_frame h14)).trans
-    (mstore_frame h15)).trans (mstore_frame h16)).trans (mstore_frame h17))
-  have f23 : Frame s s23 := (((f17.trans (mstore_frame h19)).trans (mstore_frame h20)).trans
-    (mstore_frame h21)).trans (copyBytes_frame h23)
+  have f9 : KeepsStorage s s9 := ((((((keepsStorage_of_copyBytes h3).trans (keepsStorage_of_mstore h5)).trans (keepsStorage_of_mstore h6)).trans
+    (keepsStorage_of_mstore h7)).trans (keepsStorage_of_mstore h8)).trans (keepsStorage_of_mstore h9))
+  have f17 : KeepsStorage s s17 := (((((f9.trans (keepsStorage_of_mstore h13)).trans (keepsStorage_of_mstore h14)).trans
+    (keepsStorage_of_mstore h15)).trans (keepsStorage_of_mstore h16)).trans (keepsStorage_of_mstore h17))
+  have f23 : KeepsStorage s s23 := (((f17.trans (keepsStorage_of_mstore h19)).trans (keepsStorage_of_mstore h20)).trans
+    (keepsStorage_of_mstore h21)).trans (keepsStorage_of_copyBytes h23)
   -- the hashes are the specification's
   have hmem' : (s.memory (Verity.Core.Uint256.val 64)).val + m.data.size + 128 < 2 ^ 256 := hmem
   rw [show Verity.Core.Uint256.val 160 = 160 from rfl] at e10 e18
   rw [show Verity.Core.Uint256.val 66 = 66 from rfl] at e22
   have hdh : dh.val = keccakBytes m.data.data.toList := by
-    rw [← e4, keccak_after_copyBytes h3 (by omega), val_ofNat_keccak]
+    rw [← e4, keccak_after_copyBytes h3 (by omega), val_ofNat_keccakBytes]
   have hsh : sh.val = Spec.structHash m := by
-    rw [← e10, hash5 h5 h6 h7 h8 h9, val_ofNat_keccak, hdh]; rfl
+    rw [← e10, hash5 h5 h6 h7 h8 h9, val_ofNat_keccakBytes, hdh]; rfl
   have hds : ds.val = Spec.domainSeparator s.chainId.val s.thisAddress := by
-    rw [← e18, hash5 h13 h14 h15 h16 h17, val_ofNat_keccak, f9.2.1, f9.2.2]; rfl
+    rw [← e18, hash5 h13 h14 h15 h16 h17, val_ofNat_keccakBytes, f9.chainId, f9.thisAddress]; rfl
   have hdg : dg.val = Spec.digest s.chainId.val s.thisAddress m := by
-    rw [← e22, hash_digest h19 h20 h21, val_ofNat_keccak, hds, hsh]; rfl
+    rw [← e22, hash_digest h19 h20 h21, val_ofNat_keccakBytes, hds, hsh]; rfl
   -- the signature
   have hsize : sig.size = 65 := by
     have h65 : Contracts.bytesLength sig = 65 := by simpa using hlen
@@ -306,7 +235,11 @@ theorem doIt_success (ctx : ExecutableCallContext) (m : ArbitraryExecutor.Execut
     rw [bytesLength_val sig hsig] at this; exact this
   obtain ⟨hr, hsv, hv⟩ := sig_words h23 hsize (by omega)
   -- the oracle's answer
-  obtain ⟨mid, ws, fmid, hres, hl1, hw, f27⟩ := ecrecover_ok h27
+  obtain ⟨mid, ws, fmid, hres, hl1, hw, -⟩ := ecmCallTypedWords_success h27
+  have f27 := ecmCallTypedWords_keepsStorage_of_staticcall rfl h27
+  have hl1 : ws.length = 1 := hl1
+  replace hw : signer = Verity.Core.Uint256.ofNat (ws.headD 0) := by
+    rw [hw]; match ws, hl1 with | [_], _ => rfl
   have hdg' : dg = Verity.Core.Uint256.ofNat (Spec.digest s.chainId.val s.thisAddress m) := by
     rw [← hdg, ofNat_val]
   have hv' : EVM.Uint256.shr 248 (s23.memory (EVM.Uint256.add (s.memory (Verity.Core.Uint256.val 64)) 64).val) =
@@ -316,9 +249,9 @@ theorem doIt_success (ctx : ExecutableCallContext) (m : ArbitraryExecutor.Execut
   have hs' : s23.memory (EVM.Uint256.add (s.memory (Verity.Core.Uint256.val 64)) 32).val =
       Verity.Core.Uint256.ofNat (Spec.sigS sig) := by rw [← hsv, ofNat_val]
   rw [hdg', hv', hr', hs'] at hres
-  have fo : Frame s s27 := f23.trans f27
+  have fo : KeepsStorage s s27 := f23.trans f27
   have howner : s27.storageAddr ArbitraryExecutor.ownerAddr.slot = s.storageAddr Spec.ownerSlot := by
-    unfold ContractState.storageAddr; rw [fo.1]; rfl
+    unfold ContractState.storageAddr; rw [fo.storageWords]; rfl
   refine ⟨by have := beq_iff_eq.mp hn; exact this, hsize, ?_, ⟨mid, ws, f23.trans fmid, hres, hl1, ?_, ?_⟩, ?_⟩
   · rw [← hsv]; simpa using hlow
   · rw [← hw]; simpa using hz
@@ -333,47 +266,10 @@ theorem doIt_success (ctx : ExecutableCallContext) (m : ArbitraryExecutor.Execut
     · intro k hk
       rw [h30', h29']
       simp only [ContractState.writeSlot]
-      rw [if_neg (by intro e; exact hk (by have := beq_iff_eq.mp e; exact this)), fo.1]
-    · rw [h30', h29']; exact fo.2.1
-    · rw [h30', h29']; exact fo.2.2
+      rw [if_neg (by intro e; exact hk (by have := beq_iff_eq.mp e; exact this)), fo.storageWords]
+    · rw [h30', h29']; exact fo.chainId
+    · rw [h30', h29']; exact fo.thisAddress
     · rw [h30']; exact bytesBE_copyMem _ _ _ (by omega)
-
-/-- The world never writes this contract's storage, chain id or address directly (on the EVM,
-only this contract's own code writes its storage). -/
-def NonInterfering (adv : Compiler.CompilationModel.DenoteExternalCalls.AdversaryModel) : Prop :=
-  ∀ site w, Frame w (adv.stateTransition site w)
-
-theorem call_frame {adv : Compiler.CompilationModel.DenoteExternalCalls.AdversaryModel}
-    {args : List Uint256} {s s' : ContractState} (hadv : NonInterfering adv)
-    (h : Contracts.ecmDoWords Compiler.Modules.Calls.callWithValueModule adv args 0 s = .success () s') :
-    Frame s s' := by
-  unfold Contracts.ecmDoWords Contracts.ecmCallTypedWords at h
-  have hk : (Compiler.Modules.Calls.callWithValueModule.summaryMutability ==
-      Compiler.ECM.StatefulExternal.Mutability.staticcall) = false := rfl
-  simp only [hk] at h
-  split at h
-  · simp at h
-  · rename_i paid hpaid
-    have hframe : Frame s paid := by
-      unfold Compiler.CompilationModel.DenoteFunctionCalls.debitEcmSelfBalance at hpaid
-      split_ifs at hpaid <;> (injection hpaid with hpaid; subst hpaid; exact ⟨rfl, rfl, rfl⟩)
-    split at h
-    · rename_i rd post hcall
-      split at h
-      · injection h with _ hs'
-        unfold Contracts.commonExternalCall at hcall
-        change (Compiler.CompilationModel.DenoteExternalCalls.externalCall adv _).run paid = _ at hcall
-        rw [Compiler.CompilationModel.DenoteExternalCalls.externalCall_run] at hcall
-        injection hcall with hres hpost
-        subst hs' hpost
-        refine hframe.trans ?_
-        simp only [Compiler.CompilationModel.DenoteExternalCalls.denoteCallJournaled,
-          Compiler.CompilationModel.DenoteExternalCalls.denoteCall, hres]
-        exact hadv _ paid
-      · simp at h
-    · simp at h
-    · simp at h
-    · simp at h
 
 /-! ## P1–P4 -/
 
@@ -400,7 +296,7 @@ theorem doIt_requires_owner_signature (ctx : ExecutableCallContext) (m : Execute
     (sig : ByteArray) (s s' : ContractState) (h : ArbitraryExecutor.doIt ctx m sig s = .success () s')
     (hmem : (s.memory 64).val + m.data.size + 128 < 2 ^ 256) (hsig : sig.size < 2 ^ 256) :
     m.nonce = s.storage Spec.nonceSlot ∧ sig.size = 65 ∧ Spec.sigS sig ≤ ArbitraryExecutor.halfOrder.val ∧
-    ∃ mid ws, Frame s mid ∧
+    ∃ mid ws, KeepsStorage s mid ∧
       ctx.adversary.result (Spec.ecrecoverSite
         (Verity.Core.Uint256.ofNat (Spec.digest s.chainId.val s.thisAddress m))
         (Verity.Core.Uint256.ofNat (Spec.sigV sig)) (Verity.Core.Uint256.ofNat (Spec.sigR sig))
@@ -436,10 +332,10 @@ theorem doIt_increments_nonce (ctx : ExecutableCallContext) (m : ExecuteMessage)
     s'.storage Spec.nonceSlot = EVM.Uint256.add (s.storage Spec.nonceSlot) 1 ∧
       ∀ k, k ≠ .slot Spec.nonceSlot → s'.storageWords k = s.storageWords k := by
   obtain ⟨sCall, h1, h2, -, h4⟩ := doIt_increments_nonce_before_call ctx m sig s s' h hmem hsig
-  have f := call_frame hadv h4
+  have f := ecmCallTypedWords_keepsStorage hadv h4
   refine ⟨?_, fun k hk => ?_⟩
-  · show s'.storageWords _ = _; rw [f.1]; exact h1
-  · rw [f.1]; exact h2 k hk
+  · show s'.storageWords _ = _; rw [f.storageWords]; exact h1
+  · rw [f.storageWords]; exact h2 k hk
 
 /-- P1 for `doIt`: the owner does not change. -/
 theorem doIt_keeps_owner (ctx : ExecutableCallContext) (m : ExecuteMessage)
