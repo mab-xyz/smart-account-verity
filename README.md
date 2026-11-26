@@ -5,7 +5,7 @@ assets and executes any call (target, ETH value, calldata) once its owner has si
 as EIP-712 typed data. Anyone can relay the signed message: a keeper, a bot, any address. The
 relayer pays the gas, but it cannot change what was signed. This repository has three things:
 
-- an implementation of the same contract in [Verity](https://github.com/mab-xyz/verity), a Lean 4
+- an implementation of the same contract in [Verity](https://github.com/lfglabs-dev/verity), a Lean 4
   language for smart contracts;
 - Lean proofs of its security properties;
 - one Foundry test suite that runs, unchanged, against both the solc build and the Verity build.
@@ -88,10 +88,9 @@ chain id, `this`, the forwarded value). The suite kills all 11.
 
 ## Trust base
 
-- **Lean and the Verity fork.** The fork is pinned in `lakefile.lean` to commit `21be0ae5d`
-  (branch `int/upstream-2026-11-26`): upstream `lfglabs-dev/verity` main `8276bdf40` plus the
-  fork's `feat/copybytes-struct-member` (lets `copyBytes` take a `bytes` member of a struct
-  parameter), the only fork feature the contract uses. `Contracts.ProofKit`, the stepping,
+- **Lean and Verity.** Verity is pinned in `lakefile.lean` to upstream `lfglabs-dev/verity` main
+  `01de7e3cb`, with no fork commits. `copyBytes`/`bytesLength` on a `bytes` member of a struct
+  parameter came from lfglabs-dev/verity#2978. `Contracts.ProofKit`, the stepping,
   memory/hash, storage-frame and external-call lemmas the proofs use, is upstream
   (lfglabs-dev/verity#2751, #2889).
 - **The Verity compiler**, from source to Yul. The differential tests cover it; this repository
@@ -103,9 +102,9 @@ chain id, `this`, the forwarded value). The suite kills all 11.
 
 One choice in `Contract.lean` matters for the proofs: signatures are verified through
 `ecmCall Precompiles.ecrecoverModule`, not Verity's `ecrecover`. Both compile to the same Yul.
-But in this fork the semantics of `ecrecover` is a placeholder that returns the sum of its
-arguments, so a proof about it would describe a fake function. The ECM's answer comes from the
-adversary, so the proofs hold for any ecrecover.
+But Verity's `ecrecover` reads its answer from the world state's call oracle, while the ECM's
+answer comes from the call context's adversary. The theorems quantify over that adversary, so they
+hold for any ecrecover.
 
 ## Reproduce
 
