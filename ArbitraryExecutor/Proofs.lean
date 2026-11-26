@@ -77,7 +77,7 @@ theorem hash_digest {b ds sh : Uint256} {s0 s1 s2 s3 : ContractState} {u0 u1 u2 
   apply keccak_eq_keccakBytes
   rw [mstore_ok h2, mstore_ok h1, mstore_ok h0]
   have hb := b.isLt
-  simp only [Verity.Core.Uint256.modulus, Verity.Core.UINT256_MODULUS] at hb
+  simp only [Verity.Core.UINT256_MODULUS] at hb
   have e1 := add_val b 32 (by norm_num)
   have e2 := add_val b 64 (by norm_num)
   simp only [show (32 : Uint256) = Verity.Core.Uint256.ofNat 32 from rfl,
@@ -92,7 +92,7 @@ theorem hash_digest {b ds sh : Uint256} {s0 s1 s2 s3 : ContractState} {u0 u1 u2 
   · intro i hi
     simp at hi
     interval_cases i <;> simp <;> simp only [Compiler.Constants.evmModulus] <;>
-      (try split_ifs) <;> (try intro) <;> first | omega | rfl
+      (try split_ifs) <;> (try intro) <;> omega
 
 /-- After `copyBytes sig b` with a 65-byte `sig`, the words at `b`, `b + 32` are `r`, `s`, and the
 top byte of the word at `b + 64` is `v`. -/

@@ -4,11 +4,10 @@ open Lake DSL
 package «arbitrary-executor» where
   version := v!"0.1.0"
 
--- Verity: upstream main 76d25f370 plus the mab-xyz fork features, incl.
--- `feat/copybytes-struct-member`, plus the ProofKit frames of lfglabs-dev/verity#2889
--- (branch int/upstream-2026-11-19-proofkit).
+-- Verity: upstream main 8276bdf40 plus the mab-xyz fork feature
+-- `feat/copybytes-struct-member` (branch int/upstream-2026-11-26).
 require verity from git
-  "https://github.com/mab-xyz/verity.git"@"6ef744c0c62ccd38e794ffd45ef661bec97bc9d1"
+  "https://github.com/mab-xyz/verity.git"@"21be0ae5ddbb9f6e3dc9ba0450f2bb04b3d3ab05"
 
 @[default_target]
 lean_lib «ArbitraryExecutor» where
