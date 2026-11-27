@@ -1,6 +1,5 @@
 import Contracts.Common
 
-namespace ArbitraryExecutor
 
 open Contracts
 open Verity hiding pure bind chainid contractAddress
@@ -126,5 +125,3 @@ verity_contract ArbitraryExecutor where
       1, 0x3100000000000000000000000000000000000000000000000000000000000000,
       0)
 
-
-end ArbitraryExecutor
