@@ -12,10 +12,14 @@ behaviour of `ecrecover` (an oracle), and the call for every behaviour of the ta
 - **P2** `doIt` succeeds only if the oracle recovers the owner from exactly the EIP-712 digest of
   `(target, value, data, nonce)` on this chain at this address, with a 65-byte low-`s`
   signature (`doIt_requires_owner_signature`).
-- **P3** on success the nonce was the message's and is incremented before the target call; the
-  same signed message can then not execute again (`doIt_increments_nonce_before_call`,
-  `doIt_increments_nonce`, `doIt_no_replay`).
-- **P4** only `doIt` writes the nonce (`views_keep_state`, P3).
+- **P3** on success the nonce was the message's and is incremented before the target call; no
+  message with that nonce, the same one included, can then execute again
+  (`doIt_increments_nonce_before_call`, `doIt_increments_nonce`, `doIt_consumes_nonce`,
+  `doIt_no_replay`).
+- **P4** only `doIt` writes the nonce (`views_keep_state`, `receive_keeps_state`, P3);
+  `eip712Domain()` returns the ERC-5267 domain of this contract (`eip712Domain_value`).
+
+`Liveness.lean` proves the other direction: when `doIt` succeeds, and how it reverts.
 
 Two hypotheses recur. `hmem`: the free-memory pointer plus the message data stays below 2^256
 (on the EVM, memory that large cannot be paid for). `NonInterfering ctx.adversary`: the world
@@ -289,6 +293,20 @@ theorem views_keep_state (s : ContractState) :
       v.2.2.2.2.1 = addressToWord s.thisAddress :=
   ⟨rfl, rfl, _, rfl, rfl, rfl⟩
 
+/-- P4: `receive()` accepts ETH and changes nothing. -/
+theorem receive_keeps_state (s : ContractState) :
+    ArbitraryExecutor.__verity_receive s = .success () s := rfl
+
+/-- `eip712Domain()` returns ERC-5267's encoding of this contract's domain, as OpenZeppelin
+`EIP712` does: fields `0x0f` (name, version, chainId, verifyingContract), the head offsets of
+name, version and extensions, this chain id, this address, salt 0, then name = the 17 bytes
+"ArbitraryExecutor", version = the 1 byte "1", and no extensions. -/
+theorem eip712Domain_value (s : ContractState) :
+    ArbitraryExecutor.eip712Domain s = .success
+      (EVM.Uint256.shl 248 0x0f, 224, 288, s.chainId, addressToWord s.thisAddress, 0, 352,
+        17, 0x4172626974726172794578656375746f72000000000000000000000000000000,
+        1, 0x3100000000000000000000000000000000000000000000000000000000000000, 0) s := rfl
+
 /-- P2: a successful `doIt` had the current nonce, a 65-byte signature with low `s`, and the
 ecrecover oracle, asked about `(digest, v, r, s)` of exactly this message on this chain at this
 address, answered the owner (a non-zero address). -/
@@ -347,22 +365,32 @@ theorem doIt_keeps_owner (ctx : ExecutableCallContext) (m : ExecuteMessage)
   unfold ContractState.storageAddr
   rw [h2 _ (by simp)]
 
-/-- P3: a signed message that executed cannot execute again on the resulting state: its nonce
-is now stale (`x + 1 ≠ x` in 256-bit arithmetic). -/
-theorem doIt_no_replay (ctx ctx' : ExecutableCallContext) (m : ExecuteMessage)
-    (sig : ByteArray) (s s' : ContractState) (h : ArbitraryExecutor.doIt ctx m sig s = .success () s')
+/-- P3: once a message with nonce `n` has executed, no message with nonce `n` can execute on the
+resulting state, whatever its target, value, data or signature: the stored nonce is now
+`n + 1 ≠ n` in 256-bit arithmetic. -/
+theorem doIt_consumes_nonce (ctx ctx' : ExecutableCallContext) (m m' : ExecuteMessage)
+    (sig sig' : ByteArray) (s s' : ContractState) (h : ArbitraryExecutor.doIt ctx m sig s = .success () s')
     (hmem : (s.memory 64).val + m.data.size + 128 < 2 ^ 256) (hsig : sig.size < 2 ^ 256)
-    (hadv : NonInterfering ctx.adversary) (hmem' : (s'.memory 64).val + m.data.size + 128 < 2 ^ 256) :
-    ∀ s'', ArbitraryExecutor.doIt ctx' m sig s' ≠ .success () s'' := by
+    (hadv : NonInterfering ctx.adversary) (hm' : m'.nonce = m.nonce)
+    (hmem' : (s'.memory 64).val + m'.data.size + 128 < 2 ^ 256) (hsig' : sig'.size < 2 ^ 256) :
+    ∀ s'', ArbitraryExecutor.doIt ctx' m' sig' s' ≠ .success () s'' := by
   intro s'' h'
   have hn := (doIt_success ctx m sig s s' h hmem hsig).1
-  have hn' := (doIt_success ctx' m sig s' s'' h' hmem' hsig).1
+  have hn' := (doIt_success ctx' m' sig' s' s'' h' hmem' hsig').1
   have hinc := (doIt_increments_nonce ctx m sig s s' h hmem hsig hadv).1
-  rw [hinc, ← hn] at hn'
+  rw [hinc, ← hn, hm'] at hn'
   have hv := congrArg Verity.Core.Uint256.val hn'
   rw [show (1 : Verity.Core.Uint256) = Verity.Core.Uint256.ofNat 1 from rfl,
     add_val m.nonce 1 (by norm_num)] at hv
   have hlt : m.nonce.val < 2 ^ 256 := m.nonce.isLt
   omega
+
+/-- P3: a signed message that executed cannot execute again on the resulting state. -/
+theorem doIt_no_replay (ctx ctx' : ExecutableCallContext) (m : ExecuteMessage)
+    (sig : ByteArray) (s s' : ContractState) (h : ArbitraryExecutor.doIt ctx m sig s = .success () s')
+    (hmem : (s.memory 64).val + m.data.size + 128 < 2 ^ 256) (hsig : sig.size < 2 ^ 256)
+    (hadv : NonInterfering ctx.adversary) (hmem' : (s'.memory 64).val + m.data.size + 128 < 2 ^ 256) :
+    ∀ s'', ArbitraryExecutor.doIt ctx' m sig s' ≠ .success () s'' :=
+  doIt_consumes_nonce ctx ctx' m m sig sig s s' h hmem hsig hadv rfl hmem' hsig
 
 end ArbitraryExecutor.Proofs

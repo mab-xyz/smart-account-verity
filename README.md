@@ -16,6 +16,7 @@ relayer pays the gas, but it cannot change what was signed. This repository has 
 | `ArbitraryExecutor/Contract.lean` | The Verity contract |
 | `ArbitraryExecutor/Spec.lean` | The specification: the EIP-712 digest over byte strings, checked against `cast` |
 | `ArbitraryExecutor/Proofs.lean` | Properties P1–P4, built on Verity's `Contracts.ProofKit` (stepping, memory/hash, storage frames, external calls) |
+| `ArbitraryExecutor/Liveness.lean` | When `doIt` succeeds, and every way it reverts |
 | `test/ArbitraryExecutor.t.sol` | 26 tests, instantiated once per build |
 | `scripts/build-evm.sh` | Verity → Yul → bytecode (`out/ArbitraryExecutor.bin`) |
 | `scripts/mutate.py` | Mutation check of the test suite |
@@ -49,10 +50,28 @@ target call (any behaviour, including reentrancy).
 | P1 | `constructor_sets_owner` | The owner is the deployer. |
 | P1 | `doIt_keeps_owner` | `doIt` never changes the owner. ¹ |
 | P1, P4 | `views_keep_state` | `owner()`, `getNonce()` and `eip712Domain()` change nothing. `eip712Domain()` returns this chain id and this address. |
+| P4 | `receive_keeps_state` | `receive()` succeeds and changes nothing. |
+| P4 | `eip712Domain_value` | `eip712Domain()` returns all 12 words of the ERC-5267 encoding: fields `0x0f`, name "ArbitraryExecutor", version "1", this chain id, this address, salt 0, no extensions. |
 | P2 | `doIt_requires_owner_signature` | A successful `doIt` had the current nonce, a 65-byte signature with low `s`, and the oracle, queried at `(digest, v, r, s)`, answered the owner, which is non-zero. `digest` is `Spec.digest chainid this message`: the standard EIP-712 digest of exactly this target, value, data and nonce. `r`, `s` and `v` are the signature's bytes. |
 | P3 | `doIt_increments_nonce_before_call` | The target call starts from a state where the nonce is one higher and all other storage is unchanged. Its calldata in memory is exactly `message.data`, and it sends `message.value` to `message.target`. This holds for every adversary. |
 | P3 | `doIt_increments_nonce` | After `doIt`, the nonce is one higher and nothing else in storage has changed. ¹ |
-| P3 | `doIt_no_replay` | Once a signed message has executed, the same message can never execute again on the resulting state. ¹ |
+| P3 | `doIt_consumes_nonce` | Once a message with nonce `n` has executed, no message with nonce `n` can execute on the resulting state, whatever its target, value, data or signature. ¹ |
+| P3 | `doIt_no_replay` | The special case of the same message and signature. ¹ |
+
+The theorems above say what a *successful* `doIt` implies; a contract that always reverts would
+satisfy them too. `Liveness.lean` proves the other direction:
+
+| Theorem | Statement |
+|---|---|
+| `doIt_succeeds` | With the current nonce, a 65-byte low-`s` signature, an oracle that answers the (non-zero) owner for the digest of this message, and a target call that succeeds from a state with this contract's balance, `doIt` succeeds. |
+| `doIt_can_succeed` | These hypotheses hold together: for an honest world and a message sending 1 wei, `doIt` succeeds. So no theorem here is vacuous. |
+| `doIt_revert_cases` | `doIt` reverts only with "Bad Nonce" (wrong nonce), with "Invalid signature" (wrong length, high `s`, or an oracle answer that is zero or not the owner), when the ecrecover call reverts, or when the target call reverts. |
+| `doIt_bad_nonce` | A wrong nonce reverts with "Bad Nonce", leaving the state unchanged. |
+| `doIt_rejects_signature` | With the current nonce, a wrong length, a high `s`, or an oracle answer that is zero or not the owner reverts with "Invalid signature". |
+| `doIt_fails_if_target_fails` | If the target call cannot succeed, `doIt` cannot succeed: the nonce increment is undone with it. |
+
+The oracle hypotheses say what the ecrecover precompile answers from every state: it is a pure
+function of its input.
 
 ¹ These assume `NonInterfering ctx.adversary`: the outside world does not write this contract's
 storage directly. On the EVM only the contract's own code writes its storage. A reentrant
@@ -73,7 +92,9 @@ specification against a reference vector computed with `cast keccak` / `cast abi
 The Foundry suite checks these on both builds:
 
 - **Revert data.** `Error(string)`, `Panic` and custom errors reach the caller unchanged. An empty
-  revert stays empty. Verity's proof semantics cannot observe revert payloads yet.
+  revert stays empty. `doIt_fails_if_target_fails` proves that a failed target call makes `doIt`
+  fail, but not with which payload: Verity's ECM call reverts with "ECM call failed", not the
+  callee's data.
 - **The real ecrecover.** The proofs treat ecrecover as an oracle. The tests sign with real keys
   (`vm.sign`) and cover wrong signer, high `s`, wrong `v`, lengths 0, 64 and 66, and an all-zero
   signature.
@@ -99,6 +120,21 @@ chain id, `this`, the forwarded value). The suite kills all 11.
 - **The contract's `local_obligations` entry `free_memory_scratch`.** It states that hash inputs
   are written at the free-memory pointer without advancing it. The proofs reason about the words
   written there.
+
+## Out of scope
+
+These are assumed, not proved, and this repository does not plan to prove them:
+
+- **Compilation correctness.** No proof relates the bytecode to the Lean source. Verity's
+  preservation theorem does not cover raw calls or memory, which `doIt` uses. The differential
+  tests are the only link.
+- **Equivalence with `ArbitraryExecutor.sol`.** Tested on both builds, not proved.
+- **ECDSA.** "The owner signed" means real ECDSA only if the ecrecover precompile computes ECDSA
+  recovery. Lean has no secp256k1 model here; the proofs treat ecrecover as an oracle.
+- **EIP-712 conformance of `Spec.digest`.** It is checked against `cast` on one reference vector
+  (`native_decide` in `Spec.lean`), not proved against the standard.
+- **The hypotheses** `NonInterfering ctx.adversary`, `hmem`, `hsig`, and the `local_obligations`
+  entry `free_memory_scratch`. Each is stated where it is used and never discharged.
 
 One choice in `Contract.lean` matters for the proofs: signatures are verified through
 `ecmCall Precompiles.ecrecoverModule`, not Verity's `ecrecover`. Both compile to the same Yul.
