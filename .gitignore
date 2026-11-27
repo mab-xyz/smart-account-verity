@@ -4,3 +4,4 @@ out/
 forge-out/
 forge-cache/
 cache/
+.gates/

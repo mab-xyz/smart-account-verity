@@ -20,6 +20,9 @@ relayer pays the gas, but it cannot change what was signed. This repository has 
 | `test/ArbitraryExecutor.t.sol` | 26 tests, instantiated once per build |
 | `scripts/build-evm.sh` | Verity → Yul → bytecode (`out/ArbitraryExecutor.bin`) |
 | `scripts/mutate.py` | Mutation check of the test suite |
+| `scripts/Axioms.lean` | Every theorem uses only the standard axioms; the theorems below exist |
+| `scripts/gates.sh` | Runs every check below; silent, exit 0 = all pass |
+| `scripts/bump-verity.sh` | Moves the Verity pin to a commit, then runs `gates.sh` |
 
 ## The contract
 
@@ -151,4 +154,9 @@ lake build                       # contract, spec and proofs
 ./scripts/build-evm.sh           # out/ArbitraryExecutor.bin
 forge test                       # 26 tests × 2 builds
 python3 scripts/mutate.py        # silent, exit 0 = every mutant killed
+lake env lean scripts/Axioms.lean # silent, exit 0 = standard axioms only
 ```
+
+`scripts/gates.sh` runs all five, plus a check for `sorry`, logging to `.gates/`.
+`scripts/bump-verity.sh <commit>` moves the Verity pin, rewrites the SHA in `lakefile.lean` and
+here, prints the lines whose PR list needs a manual edit, and runs the gates.
