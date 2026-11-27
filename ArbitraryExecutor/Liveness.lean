@@ -13,6 +13,8 @@ satisfy those theorems too. This file proves the converse direction:
   the owner, and a target call that succeeds, `doIt` succeeds.
 - `doIt_bad_nonce`, `doIt_rejects_signature`: the revert, and its message, in each rejection case.
 - `doIt_fails_if_target_fails`: if the target call cannot succeed, neither can `doIt`.
+- `doIt_bubbles_target_revert`: if the target reverts, `doIt` reverts with the target's
+  revert bytes, unchanged; `doIt_can_bubble` instantiates it.
 - `doIt_can_succeed`: the hypotheses of `doIt_succeeds` hold together for a concrete world,
   message (sending 1 wei), signature and state, so none of these theorems is vacuous.
 
@@ -399,8 +401,7 @@ theorem doIt_rejects_signature (ctx : ExecutableCallContext) (m : ExecuteMessage
   · exact absurd hor (hnot hl hlo)
 
 /-- If the target call cannot succeed, `doIt` cannot succeed: a failed call reverts the whole
-execution, nonce increment included. (The revert payload is not modelled: Verity's ECM call
-reverts with "ECM call failed", not the callee's data.) -/
+execution, nonce increment included. `doIt_bubbles_target_revert` gives the payload. -/
 theorem doIt_fails_if_target_fails (ctx : ExecutableCallContext) (m : ExecuteMessage)
     (sig : ByteArray) (s : ContractState)
     (hmem : (s.memory 64).val + m.data.size + 128 < 2 ^ 256) (hsig : sig.size < 2 ^ 256)
@@ -454,4 +455,125 @@ theorem doIt_can_succeed : ∃ ctx m sig s s',
       rw [hv, if_pos hb]
       split_ifs <;> exact ⟨_, rfl⟩)
   exact ⟨_, _, _, _, s', h⟩
+/-! ## A reverting target: its bytes reach the caller -/
+
+/-- The target call, when its callee reverts with words `data` (and, if the adversary gives
+them, exact bytes `rb`) from every state, and this contract can fund it, reverts with the
+callee's bytes. -/
+theorem target_call_reverts {adv : Compiler.CompilationModel.DenoteExternalCalls.AdversaryModel}
+    {args : List Uint256} {data : List Nat} {rb : Option (List UInt8)} {st : ContractState}
+    (hbal : Contracts.ecmValueWord Compiler.Modules.Calls.callWithValueModule args ≤ st.selfBalance.val)
+    (hres : ∀ w, adv.result (ecmSite Compiler.Modules.Calls.callWithValueModule args) w = .revert data)
+    (hrb : ∀ w, adv.revertBytes (ecmSite Compiler.Modules.Calls.callWithValueModule args) w = rb) :
+    Contracts.ecmDoWords Compiler.Modules.Calls.callWithValueModule adv args 0 st =
+      .revert (.raw (rb.getD (Compiler.CompilationModel.Denote.returndataRevertBytes data))) st := by
+  unfold Contracts.ecmDoWords Contracts.ecmCallTypedWords
+  dsimp only
+  split
+  · rename_i hdeb
+    exfalso
+    unfold Compiler.CompilationModel.DenoteFunctionCalls.debitEcmSelfBalance at hdeb
+    rw [if_pos hbal] at hdeb
+    split_ifs at hdeb
+  · rename_i paid _
+    have hr := hres paid
+    have hb := hrb paid
+    unfold ecmSite ecmKind at hr hb
+    unfold Contracts.commonExternalCall
+    rw [Compiler.CompilationModel.DenoteExternalCalls.externalCall_run]
+    simp only [hr]
+    simp only [Contracts.ecmFailedPayload, Contracts.failedCallPayload,
+      Compiler.CompilationModel.DenoteExternalCalls.AdversaryModel.rawReturndataAfter, hr, hb]
+    rfl
+
+/-- A target call whose callee always reverts never succeeds: funded, it re-raises the
+callee's bytes; unfunded, the EVM call fails. -/
+theorem target_call_never_succeeds {adv : Compiler.CompilationModel.DenoteExternalCalls.AdversaryModel}
+    {args : List Uint256} {data : List Nat} {rb : Option (List UInt8)}
+    (hres : ∀ w, adv.result (ecmSite Compiler.Modules.Calls.callWithValueModule args) w = .revert data)
+    (hrb : ∀ w, adv.revertBytes (ecmSite Compiler.Modules.Calls.callWithValueModule args) w = rb)
+    (st st' : ContractState) :
+    Contracts.ecmDoWords Compiler.Modules.Calls.callWithValueModule adv args 0 st ≠ .success () st' := by
+  intro h
+  by_cases hbal : Contracts.ecmValueWord Compiler.Modules.Calls.callWithValueModule args ≤ st.selfBalance.val
+  · rw [target_call_reverts hbal hres hrb] at h; cases h
+  · unfold Contracts.ecmDoWords Contracts.ecmCallTypedWords at h
+    dsimp only at h
+    unfold Compiler.CompilationModel.DenoteFunctionCalls.debitEcmSelfBalance at h
+    rw [if_neg hbal] at h
+    cases h
+
+/-- P5: if the target reverts, `doIt` reverts with the target's revert bytes, unchanged: the
+adversary's exact bytes `rb` when it gives them, else the bytes of its returned words. The
+other hypotheses are those of `doIt_succeeds`: everything else about the message is valid. -/
+theorem doIt_bubbles_target_revert (ctx : ExecutableCallContext) (m : ExecuteMessage)
+    (sig : ByteArray) (s : ContractState)
+    (hmem : (s.memory 64).val + m.data.size + 128 < 2 ^ 256) (hsig : sig.size < 2 ^ 256)
+    (hn : m.nonce = s.storage Spec.nonceSlot) (hlen : sig.size = 65)
+    (hlow : Spec.sigS sig ≤ ArbitraryExecutor.halfOrder.val)
+    (hnz : addressToWord (s.storageAddr Spec.ownerSlot) ≠ 0)
+    (horacle : ∀ st, ctx.adversary.result (Spec.ecrecoverSite
+      (Verity.Core.Uint256.ofNat (Spec.digest s.chainId.val s.thisAddress m))
+      (Verity.Core.Uint256.ofNat (Spec.sigV sig)) (Verity.Core.Uint256.ofNat (Spec.sigR sig))
+      (Verity.Core.Uint256.ofNat (Spec.sigS sig))) st =
+        .success [(addressToWord (s.storageAddr Spec.ownerSlot)).val])
+    (hbal : m.value.val ≤ s.selfBalance.val) (data : List Nat) (rb : Option (List UInt8))
+    (hres : ∀ w, ctx.adversary.result (ecmSite Compiler.Modules.Calls.callWithValueModule
+      [addressToWord m.target, m.value, s.memory 64, Contracts.bytesLength m.data]) w = .revert data)
+    (hrb : ∀ w, ctx.adversary.revertBytes (ecmSite Compiler.Modules.Calls.callWithValueModule
+      [addressToWord m.target, m.value, s.memory 64, Contracts.bytesLength m.data]) w = rb) :
+    ∃ s', ArbitraryExecutor.doIt ctx m sig s =
+      .revert (.raw (rb.getD (Compiler.CompilationModel.Denote.returndataRevertBytes data))) s' := by
+  rcases success_or_revert (ArbitraryExecutor.doIt ctx m sig s) with ⟨u, s', h⟩ | ⟨p, s', h⟩
+  · exact absurd h (doIt_fails_if_target_fails ctx m sig s hmem hsig
+      (target_call_never_succeeds hres hrb) s')
+  rcases doIt_revert_cases ctx m sig s s' p h hmem hsig with
+    ⟨hn', -⟩ | ⟨-, -, hbad⟩ | ⟨-, -, -, mid, q, -, hq⟩ | ⟨-, -, -, -, sCall, hb, hq⟩
+  · exact absurd hn hn'
+  · exfalso
+    rcases hbad with hb | hb | ⟨mid, ws, -, hres', -, hw⟩
+    · exact hb hlen
+    · exact hb hlow
+    · rw [horacle mid] at hres'
+      injection hres' with hws
+      subst hws
+      simp only [List.headD_cons, ofNat_val] at hw
+      exact hw.elim hnz (· rfl)
+  · exfalso
+    obtain ⟨st', hst⟩ := ecrecover_call_ok horacle mid
+    cases hst.symm.trans hq
+  · have hfund : Contracts.ecmValueWord Compiler.Modules.Calls.callWithValueModule
+        [addressToWord m.target, m.value, s.memory 64, Contracts.bytesLength m.data] ≤
+        sCall.selfBalance.val := by rw [hb]; exact hbal
+    rw [target_call_reverts hfund hres hrb] at hq
+    injection hq with hp hs
+    exact ⟨s', hp ▸ h⟩
+
+/-- A world whose ecrecover recovers `owner` and whose other calls revert with the bytes
+`[1, 2, 3]`. -/
+def revertingTargetAdversary (owner : Nat) :
+    Compiler.CompilationModel.DenoteExternalCalls.AdversaryModel where
+  stateTransition := fun _ st => st
+  result := fun site _ => if site.returnArity = 1 then .success [owner] else .revert [5]
+  gasUsed := fun _ _ => 0
+  revertBytes := fun site _ => if site.returnArity = 1 then none else some [1, 2, 3]
+
+/-- The hypotheses of `doIt_bubbles_target_revert` hold together: a valid message whose
+target reverts with `[1, 2, 3]` makes `doIt` revert with exactly `[1, 2, 3]`. -/
+theorem doIt_can_bubble : ∃ ctx m sig s s',
+    ArbitraryExecutor.doIt ctx m sig s = .revert (.raw [1, 2, 3]) s' := by
+  let owner := (addressToWord (witnessState.storageAddr Spec.ownerSlot)).val
+  obtain ⟨s', h⟩ := doIt_bubbles_target_revert
+    (ExecutableCallContext.ofAdversary (revertingTargetAdversary owner))
+    witnessMessage witnessSig witnessState (by decide +kernel) (by decide +kernel) (by decide +kernel)
+    rfl (by decide +kernel) (by decide +kernel)
+    (fun st => by
+      simp only [ExecutableCallContext.ofAdversary, revertingTargetAdversary]; exact if_pos rfl)
+    (by decide +kernel) [5] (some [1, 2, 3])
+    (fun w => by
+      simp only [ExecutableCallContext.ofAdversary, revertingTargetAdversary]; exact if_neg (by decide))
+    (fun w => by
+      simp only [ExecutableCallContext.ofAdversary, revertingTargetAdversary]; exact if_neg (by decide))
+  exact ⟨_, _, _, _, s', h⟩
+
 end ArbitraryExecutor.Proofs

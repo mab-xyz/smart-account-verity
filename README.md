@@ -69,6 +69,8 @@ satisfy them too. `Liveness.lean` proves the other direction:
 | `doIt_bad_nonce` | A wrong nonce reverts with "Bad Nonce", leaving the state unchanged. |
 | `doIt_rejects_signature` | With the current nonce, a wrong length, a high `s`, or an oracle answer that is zero or not the owner reverts with "Invalid signature". |
 | `doIt_fails_if_target_fails` | If the target call cannot succeed, `doIt` cannot succeed: the nonce increment is undone with it. |
+| `doIt_bubbles_target_revert` | If the target reverts, `doIt` reverts with the target's revert bytes, unchanged (all other hypotheses as in `doIt_succeeds`). |
+| `doIt_can_bubble` | For a world whose target reverts with the bytes `[1, 2, 3]`, `doIt` reverts with exactly `[1, 2, 3]`. |
 
 The oracle hypotheses say what the ecrecover precompile answers from every state: it is a pure
 function of its input.
@@ -91,10 +93,9 @@ specification against a reference vector computed with `cast keccak` / `cast abi
 
 The Foundry suite checks these on both builds:
 
-- **Revert data.** `Error(string)`, `Panic` and custom errors reach the caller unchanged. An empty
-  revert stays empty. `doIt_fails_if_target_fails` proves that a failed target call makes `doIt`
-  fail, but not with which payload: Verity's ECM call reverts with "ECM call failed", not the
-  callee's data.
+- **Revert data in the bytecode.** `Error(string)`, `Panic` and custom errors reach the caller
+  unchanged, and an empty revert stays empty. `doIt_bubbles_target_revert` proves the same of
+  the Verity source.
 - **The real ecrecover.** The proofs treat ecrecover as an oracle. The tests sign with real keys
   (`vm.sign`) and cover wrong signer, high `s`, wrong `v`, lengths 0, 64 and 66, and an all-zero
   signature.
@@ -110,8 +111,9 @@ chain id, `this`, the forwarded value). The suite kills all 11.
 ## Trust base
 
 - **Lean and Verity.** Verity is pinned in `lakefile.lean` to upstream `lfglabs-dev/verity` main
-  `01de7e3cb`, with no fork commits. `copyBytes`/`bytesLength` on a `bytes` member of a struct
-  parameter came from lfglabs-dev/verity#2978. `Contracts.ProofKit`, the stepping,
+  `8f2188d25`, with no fork commits. `copyBytes`/`bytesLength` on a `bytes` member of a struct
+  parameter came from lfglabs-dev/verity#2978, and the callee's revert bytes on a failed ECM call
+  from lfglabs-dev/verity#2984. `Contracts.ProofKit`, the stepping,
   memory/hash, storage-frame and external-call lemmas the proofs use, is upstream
   (lfglabs-dev/verity#2751, #2889).
 - **The Verity compiler**, from source to Yul. The differential tests cover it; this repository
