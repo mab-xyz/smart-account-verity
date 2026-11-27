@@ -32,7 +32,10 @@ def required : List Name := [
   `ArbitraryExecutor.Proofs.doIt_fails_if_target_fails,
   `ArbitraryExecutor.Proofs.doIt_can_succeed,
   `ArbitraryExecutor.Proofs.doIt_bubbles_target_revert,
-  `ArbitraryExecutor.Proofs.doIt_can_bubble
+  `ArbitraryExecutor.Proofs.doIt_can_bubble,
+  -- ArbitraryExecutor/Standard.lean
+  `ArbitraryExecutor.Spec.digest_eq_eip712,
+  `ArbitraryExecutor.Spec.digest_inj
 ]
 
 def standardAxioms : List Name := [``propext, ``Classical.choice, ``Quot.sound]

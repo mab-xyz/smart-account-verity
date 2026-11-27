@@ -11,6 +11,12 @@ package «arbitrary-executor» where
 require verity from git
   "https://github.com/lfglabs-dev/verity.git"@"dfc997f605b29661de37a0a0698e8a4b2a064e82"
 
+-- EIP-712: mab-xyz/eip712-lean, a model of EIP-712 proved injective up to a keccak collision and
+-- cross-checked against eth-account and viem. Spec.digest is proved equal to its digest.
+-- It requires the same Verity commit as above.
+require eip712 from git
+  "https://github.com/mab-xyz/eip712-lean.git"@"3b83b20932236f1297706697bba1e39e52d91470"
+
 @[default_target]
 lean_lib «ArbitraryExecutor» where
   globs := #[.andSubmodules `ArbitraryExecutor]

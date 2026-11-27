@@ -15,6 +15,7 @@ relayer pays the gas, but it cannot change what was signed. This repository has 
 | `ArbitraryExecutor.sol` | Solidity reference (solc 0.8.20, OpenZeppelin 5.4 `EIP712` + `ECDSA`) |
 | `ArbitraryExecutor/Contract.lean` | The Verity contract |
 | `ArbitraryExecutor/Spec.lean` | The specification: the EIP-712 digest over byte strings, checked against `cast` |
+| `ArbitraryExecutor/Standard.lean` | `Spec.digest` is the digest of [eip712-lean](https://github.com/mab-xyz/eip712-lean)'s EIP-712 model |
 | `ArbitraryExecutor/Proofs.lean` | Properties P1–P4, built on Verity's `Contracts.ProofKit` (stepping, memory/hash, storage frames, external calls) |
 | `ArbitraryExecutor/Liveness.lean` | When `doIt` succeeds, and every way it reverts |
 | `test/ExecutorSuite.sol` | 26 tests, instantiated once per build |
@@ -81,6 +82,22 @@ satisfy them too. `Liveness.lean` proves the other direction:
 The oracle hypotheses say what the ecrecover precompile answers from every state: it is a pure
 function of its input.
 
+### EIP-712 conformance
+
+`ArbitraryExecutor/Standard.lean`, against [eip712-lean](https://github.com/mab-xyz/eip712-lean),
+a Lean model of EIP-712 that is proved injective up to a keccak collision and cross-checked against
+eth-account and viem:
+
+| Theorem | Statement |
+|---|---|
+| `digest_eq_eip712` | `Spec.digest chainId this m` is the EIP-712 digest of the `Execute` message `m` in the domain (name "ArbitraryExecutor", version "1", `chainId`, `this`). |
+| `digest_inj` | Equal digests have the same chain id, contract and message, or keccak256 has a collision: an owner signature is valid for no other chain, contract or message. |
+
+Both assume `HashConstants`: the contract's constants `executeTypeHash`, `domainTypeHash`,
+`nameHash` and `versionHash` are the keccak256 hashes they stand for. Verity's `keccakString`
+computed these numerals by evaluating its Keccak engine. The kernel cannot evaluate keccak in
+reasonable time, so `#guard`s in the same file check them by evaluating that engine again.
+
 ¹ These assume `NonInterfering ctx.adversary`: the outside world does not write this contract's
 storage directly. On the EVM only the contract's own code writes its storage. A reentrant
 `doIt` runs that code, and by `doIt_increments_nonce_before_call` it only increments the nonce.
@@ -93,7 +110,8 @@ Every `doIt` theorem also assumes two bounds:
 
 Every theorem depends only on Lean's standard axioms (`propext`, `Classical.choice`, `Quot.sound`).
 There is no `sorry`. `native_decide` appears only in `Spec.lean`, where it checks the
-specification against a reference vector computed with `cast keccak` / `cast abi-encode`.
+specification against a reference vector computed with `cast keccak` / `cast abi-encode`; it is in
+`example`s, so no theorem depends on it.
 
 ## Tested, not proved
 
@@ -126,6 +144,8 @@ chain id, `this`, the forwarded value). The suite kills all 11.
 - **The Verity compiler**, from source to Yul. The differential tests cover it; this repository
   does not prove it.
 - **solc `--strict-assembly`**, from Yul to bytecode.
+- **eip712-lean's reading of EIP-712**, pinned in `lakefile.lean`. Its vectors check it against
+  eth-account and viem; `HashConstants` is checked by `#guard` (see above).
 - **The contract's `local_obligations` entry `free_memory_scratch`.** It states that hash inputs
   are written at the free-memory pointer without advancing it. The proofs reason about the words
   written there.
@@ -140,8 +160,6 @@ These are assumed, not proved, and this repository does not plan to prove them:
 - **Equivalence with `ArbitraryExecutor.sol`.** Tested on both builds, not proved.
 - **ECDSA.** "The owner signed" means real ECDSA only if the ecrecover precompile computes ECDSA
   recovery. Lean has no secp256k1 model here; the proofs treat ecrecover as an oracle.
-- **EIP-712 conformance of `Spec.digest`.** It is checked against `cast` on one reference vector
-  (`native_decide` in `Spec.lean`), not proved against the standard.
 - **The hypotheses** `NonInterfering ctx.adversary`, `hmem`, `hsig`, and the `local_obligations`
   entry `free_memory_scratch`. Each is stated where it is used and never discharged.
 
