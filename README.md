@@ -17,12 +17,15 @@ relayer pays the gas, but it cannot change what was signed. This repository has 
 | `ArbitraryExecutor/Spec.lean` | The specification: the EIP-712 digest over byte strings, checked against `cast` |
 | `ArbitraryExecutor/Proofs.lean` | Properties P1–P4, built on Verity's `Contracts.ProofKit` (stepping, memory/hash, storage frames, external calls) |
 | `ArbitraryExecutor/Liveness.lean` | When `doIt` succeeds, and every way it reverts |
-| `test/ArbitraryExecutor.t.sol` | 26 tests, instantiated once per build |
-| `scripts/build-evm.sh` | Verity → Yul → bytecode (`out/ArbitraryExecutor.bin`) |
+| `test/ExecutorSuite.sol` | 26 tests, instantiated once per build |
+| `test/SolcExecutor.t.sol`, `test/VerityExecutor.t.sol` | The suite against the solc build and the Verity build |
+| `test/Target.sol`, `test/IExecutor.sol` | The call target the tests use, and the executor's interface |
+| `scripts/build-evm.sh` | Verity → Yul → bytecode (`out/ArbitraryExecutor.bin`); creates `.venv` from `requirements-evmyul.txt` |
 | `scripts/mutate.py` | Mutation check of the test suite |
 | `scripts/Axioms.lean` | Every theorem uses only the standard axioms; the theorems below exist |
 | `scripts/gates.sh` | Runs every check below; silent, exit 0 = all pass |
 | `scripts/bump-verity.sh` | Moves the Verity pin to a commit, then runs `gates.sh` |
+| `scripts/check-pins.py`, `.githooks/pre-commit` | Fails when lakefile and lake-manifest, foundry.lock and a submodule, or a submodule and its checkout disagree |
 
 ## The contract
 
@@ -150,13 +153,21 @@ hold for any ecrecover.
 ## Reproduce
 
 ```sh
-lake build                       # contract, spec and proofs
-./scripts/build-evm.sh           # out/ArbitraryExecutor.bin
-forge test                       # 26 tests × 2 builds
-python3 scripts/mutate.py        # silent, exit 0 = every mutant killed
-lake env lean scripts/Axioms.lean # silent, exit 0 = standard axioms only
+git config core.hooksPath .githooks   # once per clone: check-pins.py before every commit
+scripts/gates.sh                      # silent, exit 0 = every check below passed
 ```
 
-`scripts/gates.sh` runs all five, plus a check for `sorry`, logging to `.gates/`.
+`scripts/gates.sh` runs, logging to `.gates/`, and fails on any warning:
+- `scripts/check-pins.py`, and the hook is enabled (outside CI);
+- `lake build`, no `sorry`, and every `.lean` file recompiled with no output (a cached build
+  does not replay warnings);
+- `scripts/Axioms.lean`: standard axioms only, the theorems above present;
+- `scripts/build-evm.sh`: `out/ArbitraryExecutor.bin`, with no output from `ae-compile` or solc.
+  `ae-compile` links EVMYulLean, which runs Python precompile scripts at start-up; it runs from
+  the evmyul package directory with `.venv` on `PATH`;
+- `forge build --force` with no warning, and `forge lint` with no finding;
+- `forge test`: 26 tests × 2 builds;
+- `scripts/mutate.py`: every mutant killed.
+
 `scripts/bump-verity.sh <commit>` moves the Verity pin, rewrites the SHA in `lakefile.lean` and
 here, prints the lines whose PR list needs a manual edit, and runs the gates.
