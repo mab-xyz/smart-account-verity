@@ -40,12 +40,6 @@ jobs:
           sudo chmod +x /usr/local/bin/solc
           solc --version
 
-      # Pinned: requirements-evmyul.txt (coincurve) has wheels up to Python 3.13 only;
-      # the runner's default python3 builds coincurve from source and fails.
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
       # Pinned: forge lint and forge build warnings fail the gates, and a newer forge may add lints.
       - uses: foundry-rs/foundry-toolchain@v1
         with:

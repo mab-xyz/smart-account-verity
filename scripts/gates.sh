@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Runs every check the repository promises, in order:
 #   pins        scripts/check-pins.py; outside CI, the pre-commit hook is enabled
-#   lake-build  lake build, and no `sorry`
+#   lake-build  lake build of the library and ae-compile (whose imports the per-file step
+#               needs), and no `sorry`
 #   lean        every tracked .lean file recompiled with `lake env lean`: any output
 #               (a warning, an info) fails; a cached build does not replay warnings
 #   axioms      scripts/Axioms.lean: standard axioms only, README theorems present
@@ -44,7 +45,7 @@ if [ -z "${CI:-}" ] && [ "$(git config --get core.hooksPath)" != ".githooks" ]; 
   failed=1
 fi
 
-run lake-build lake build
+run lake-build lake build ArbitraryExecutor ae-compile
 if grep -q "declaration uses .sorry." "$log_dir/lake-build.log"; then
   fail sorry lake-build
 fi

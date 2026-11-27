@@ -20,7 +20,7 @@ relayer pays the gas, but it cannot change what was signed. This repository has 
 | `test/ExecutorSuite.sol` | 26 tests, instantiated once per build |
 | `test/SolcExecutor.t.sol`, `test/VerityExecutor.t.sol` | The suite against the solc build and the Verity build |
 | `test/Target.sol`, `test/IExecutor.sol` | The call target the tests use, and the executor's interface |
-| `scripts/build-evm.sh` | Verity → Yul → bytecode (`out/ArbitraryExecutor.bin`); creates `.venv` from `requirements-evmyul.txt` |
+| `scripts/build-evm.sh` | Verity → Yul → bytecode (`out/ArbitraryExecutor.bin`) |
 | `scripts/mutate.py` | Mutation check of the test suite |
 | `scripts/Axioms.lean` | Every theorem uses only the standard axioms; the theorems below exist |
 | `scripts/gates.sh` | Runs every check below; silent, exit 0 = all pass |
@@ -117,9 +117,10 @@ chain id, `this`, the forwarded value). The suite kills all 11.
 ## Trust base
 
 - **Lean and Verity.** Verity is pinned in `lakefile.lean` to upstream `lfglabs-dev/verity` main
-  `1bf275399`, with no fork commits. `copyBytes`/`bytesLength` on a `bytes` member of a struct
+  `dfc997f60`, with no fork commits. `copyBytes`/`bytesLength` on a `bytes` member of a struct
   parameter came from lfglabs-dev/verity#2978, and the callee's revert bytes on a failed ECM call
-  from lfglabs-dev/verity#2984 (EDSL) and #2987 (source semantics). `Contracts.ProofKit`, the stepping,
+  from lfglabs-dev/verity#2984 (EDSL) and #2987 (source semantics). Since #2994 (EVMYulLean
+  `36c20dd`), `ae-compile` no longer runs Python at start-up. `Contracts.ProofKit`, the stepping,
   memory/hash, storage-frame and external-call lemmas the proofs use, is upstream
   (lfglabs-dev/verity#2751, #2889).
 - **The Verity compiler**, from source to Yul. The differential tests cover it; this repository
@@ -159,12 +160,11 @@ scripts/gates.sh                      # silent, exit 0 = every check below passe
 
 `scripts/gates.sh` runs, logging to `.gates/`, and fails on any warning:
 - `scripts/check-pins.py`, and the hook is enabled (outside CI);
-- `lake build`, no `sorry`, and every `.lean` file recompiled with no output (a cached build
+- `lake build ArbitraryExecutor ae-compile`, no `sorry`, and every `.lean` file recompiled with no output (a cached build
   does not replay warnings);
 - `scripts/Axioms.lean`: standard axioms only, the theorems above present;
-- `scripts/build-evm.sh`: `out/ArbitraryExecutor.bin`, with no output from `ae-compile` or solc.
-  `ae-compile` links EVMYulLean, which runs Python precompile scripts at start-up; it runs from
-  the evmyul package directory with `.venv` on `PATH`;
+- `scripts/build-evm.sh`: `out/ArbitraryExecutor.bin`, with no output from `ae-compile` or solc
+  (a `PANIC` at start-up, for instance);
 - `forge build --force` with no warning, and `forge lint` with no finding;
 - `forge test`: 26 tests × 2 builds;
 - `scripts/mutate.py`: every mutant killed.
