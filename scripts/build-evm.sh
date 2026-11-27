@@ -4,17 +4,20 @@
 #
 # ae-compile links EVMYulLean, which at start-up runs its precompile scripts
 # (EvmYul/EllipticCurvesPy/*.py, a path relative to the working directory) with python3.
-# So it runs from the evmyul package directory, with the project venv (.venv, created
-# from requirements-evmyul.txt when missing) first on PATH.
+# So it runs from the evmyul package directory, with the project venv (.venv) first on PATH.
+# .venv is (re)built when .venv/requirements.stamp differs from requirements-evmyul.txt,
+# so a failed install is retried, not reused.
 # Silent on success; any output of ae-compile or solc on stderr (a PANIC, a warning) fails.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
 SOLC=${SOLC:-solc}
 
-if [ ! -x .venv/bin/python3 ]; then
+if ! cmp -s requirements-evmyul.txt .venv/requirements.stamp; then
+  rm -rf .venv
   python3 -m venv .venv
   .venv/bin/pip install -q -r requirements-evmyul.txt
+  cp requirements-evmyul.txt .venv/requirements.stamp
 fi
 
 lake build ae-compile >/dev/null 2>&1 || { echo "lake build ae-compile failed" >&2; exit 1; }
