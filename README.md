@@ -111,9 +111,9 @@ chain id, `this`, the forwarded value). The suite kills all 11.
 ## Trust base
 
 - **Lean and Verity.** Verity is pinned in `lakefile.lean` to upstream `lfglabs-dev/verity` main
-  `8f2188d25`, with no fork commits. `copyBytes`/`bytesLength` on a `bytes` member of a struct
+  `1bf275399`, with no fork commits. `copyBytes`/`bytesLength` on a `bytes` member of a struct
   parameter came from lfglabs-dev/verity#2978, and the callee's revert bytes on a failed ECM call
-  from lfglabs-dev/verity#2984. `Contracts.ProofKit`, the stepping,
+  from lfglabs-dev/verity#2984 (EDSL) and #2987 (source semantics). `Contracts.ProofKit`, the stepping,
   memory/hash, storage-frame and external-call lemmas the proofs use, is upstream
   (lfglabs-dev/verity#2751, #2889).
 - **The Verity compiler**, from source to Yul. The differential tests cover it; this repository
