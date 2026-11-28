@@ -135,7 +135,7 @@ chain id, `this`, the forwarded value). The suite kills all 11.
 ## Trust base
 
 - **Lean and Verity.** Verity is pinned in `lakefile.lean` to upstream `lfglabs-dev/verity` main
-  `dfc997f60`, with no fork commits. `copyBytes`/`bytesLength` on a `bytes` member of a struct
+  `7a4409fe3`, with no fork commits. `copyBytes`/`bytesLength` on a `bytes` member of a struct
   parameter came from lfglabs-dev/verity#2978, and the callee's revert bytes on a failed ECM call
   from lfglabs-dev/verity#2984 (EDSL) and #2987 (source semantics). Since #2994 (EVMYulLean
   `36c20dd`), `ae-compile` no longer runs Python at start-up. `Contracts.ProofKit`, the stepping,
